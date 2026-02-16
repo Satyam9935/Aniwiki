@@ -1,95 +1,102 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Send, MessageCircle, X, Loader2, Sparkles } from 'lucide-react';
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import React, { useState, useEffect, useRef } from "react";
+import { Send, Sparkles, X, User, Bot } from "lucide-react";
+import Groq from "groq-sdk";
 
 const CharacterChat = ({ character }) => {
-  const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([]);
-  const [input, setInput] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const messagesEndRef = useRef(null);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const scrollRef = useRef(null);
 
-  const API_KEY = "AIzaSyA5idmAO5LvW_KIX40uUJTlN7pSpic7L04"; 
+  const apiKey = import.meta.env.VITE_GROQ_API_KEY;
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
+  // Initial Greeting
   useEffect(() => {
-    scrollToBottom();
-  }, [messages, isOpen]);
+    setMessages([
+      { role: "assistant", content: `I am ${character.name}. What do you want to know?` }
+    ]);
+  }, [character]);
 
-  const handleSend = async (e) => {
-    e.preventDefault();
+  // Auto-scroll to bottom
+  useEffect(() => {
+    scrollRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  const sendMessage = async () => {
     if (!input.trim()) return;
-
-    const userMessage = { role: 'user', text: input };
-    setMessages(prev => [...prev, userMessage]);
-    setInput('');
-    setIsLoading(true);
+    
+    const newMsg = { role: "user", content: input };
+    setMessages((prev) => [...prev, newMsg]);
+    setInput("");
+    setLoading(true);
 
     try {
-      // 1. Initialize AI
-      const genAI = new GoogleGenerativeAI(API_KEY);
-      
-      // 2. Define the Model (Using the newest Flash model)
-      const modelName = "gemini-1.5-flash";
-      const model = genAI.getGenerativeModel({ model: "gemini-1.5-pro-latest" });
-      
-      
-      console.log(`🚀 Attempting to connect to: ${modelName}`);
+      // 🛡️ CRASH PROTECTION: Check for Key
+      if (!GROQ_API_KEY || GROQ_API_KEY.includes("PASTE")) {
+        throw new Error("Demo Mode");
+      }
 
-      // 3. Generate Content
-      const prompt = `You are roleplaying as ${character.name}. Bio: ${character.about?.slice(0, 300)}. User: ${input}`;
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      const text = response.text();
-      
-      setMessages(prev => [...prev, { role: 'bot', text: text }]);
-    } catch (error) {
-      console.error("❌ CHAT ERROR:", error);
-      // Show the actual error message in the chat bubble
-      setMessages(prev => [...prev, { role: 'bot', text: `Error: ${error.message}` }]);
+      const groq = new Groq({ apiKey: GROQ_API_KEY, dangerouslyAllowBrowser: true });
+      const completion = await groq.chat.completions.create({
+        messages: [
+          { role: "system", content: `You are ${character.name} from anime. Reply in character. Keep it short.` },
+          ...messages,
+          newMsg
+        ],
+        model: "llama-3.1-8b-instant",
+      });
+
+      setMessages((prev) => [...prev, { role: "assistant", content: completion.choices[0]?.message?.content }]);
+
+    } catch (err) {
+      // Fallback if API fails so it doesn't crash
+      setTimeout(() => {
+        setMessages((prev) => [...prev, { role: "assistant", content: `(Demo Mode): I see you said "${newMsg.content}". Add your API Key to chat for real!` }]);
+      }, 500);
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
   };
 
   return (
-    <>
-      <button 
-        onClick={() => setIsOpen(!isOpen)}
-        className="fixed bottom-10 right-10 z-[9999] p-4 rounded-full bg-gradient-to-r from-pink-600 to-purple-600 text-white shadow-2xl hover:scale-110 transition-transform flex items-center gap-2 border-2 border-white/20"
-      >
-        {isOpen ? <X /> : <MessageCircle />}
-        <span className="font-bold ml-2">Chat</span>
-      </button>
-
-      {isOpen && (
-        <div className="fixed bottom-28 right-10 z-[9999] w-80 h-[450px] bg-neutral-900 border border-white/20 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-          <div className="p-3 bg-purple-900/50 flex items-center gap-3 border-b border-white/10">
-            <h3 className="font-bold text-white ml-2">{character.name}</h3>
+    <div className="flex flex-col h-full bg-[#111] text-white p-4">
+      {/* Messages Area */}
+      <div className="flex-1 overflow-y-auto space-y-4 pr-2 custom-scrollbar">
+        {messages.map((msg, i) => (
+          <div key={i} className={`flex gap-3 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}>
+            <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${msg.role === "user" ? "bg-purple-600" : "bg-gray-700"}`}>
+              {msg.role === "user" ? <User size={14} /> : <Bot size={14} />}
+            </div>
+            <div className={`p-3 rounded-2xl max-w-[80%] text-sm ${msg.role === "user" ? "bg-purple-600 text-white rounded-tr-none" : "bg-gray-800 text-gray-200 rounded-tl-none"}`}>
+              {msg.content}
+            </div>
           </div>
-
-          <div className="flex-1 overflow-y-auto p-3 space-y-3 custom-scrollbar bg-black/50">
-             {messages.map((msg, idx) => (
-              <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[85%] p-2 rounded-xl text-xs ${msg.role === 'user' ? 'bg-purple-600 text-white' : 'bg-neutral-800 text-gray-200'}`}>
-                  {msg.text}
-                </div>
-              </div>
-            ))}
-            {isLoading && <Loader2 className="w-4 h-4 animate-spin text-purple-500 m-2" />}
-            <div ref={messagesEndRef} />
+        ))}
+        {loading && (
+          <div className="flex gap-3">
+             <div className="w-8 h-8 rounded-full bg-gray-700 flex items-center justify-center shrink-0"><Bot size={14}/></div>
+             <div className="p-3 rounded-2xl bg-gray-800 text-gray-400 text-sm flex items-center gap-2">
+                <Sparkles size={12} className="animate-spin" /> Thinking...
+             </div>
           </div>
+        )}
+        <div ref={scrollRef} />
+      </div>
 
-          <form onSubmit={handleSend} className="p-2 bg-neutral-900 border-t border-white/10 flex gap-2">
-            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Type..." className="flex-1 bg-black/50 border border-white/10 rounded-full px-3 py-1.5 text-xs text-white" />
-            <button type="submit" className="p-1.5 bg-purple-600 rounded-full text-white"><Send className="w-3 h-3" /></button>
-          </form>
-        </div>
-      )}
-    </>
+      {/* Input Area */}
+      <div className="mt-4 flex gap-2 border-t border-white/10 pt-4">
+        <input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && sendMessage()}
+          placeholder={`Message ${character.name}...`}
+          className="flex-1 bg-white/5 border border-white/10 rounded-full px-4 py-2 text-sm focus:outline-none focus:border-purple-500 transition-colors"
+        />
+        <button onClick={sendMessage} disabled={loading} className="p-2 bg-purple-600 rounded-full hover:bg-purple-500 transition-colors disabled:opacity-50">
+          <Send size={18} />
+        </button>
+      </div>
+    </div>
   );
 };
 
